@@ -4,28 +4,39 @@
 
 ## Agreed access model
 
-The agent and API server each connect directly to MySQL. They share Go code at
-`src/shared/database` and run separate connection pools with separate credentials.
-An API outage leaves the agent able to record incidents and publish hourly reports.
+The agent and the server-rendered Go dashboard share `src/shared/storage`.
+Each process owns its connection pool and credentials. Monitoring continues
+when the dashboard is offline. Grafana reads metrics from Prometheus only.
+
+Blue identifies our code, green identifies third-party software and amber
+identifies managed services.
 
 ```mermaid
 flowchart TB
-    Worker[Go agent] --> Writer[Agent pool]
-    Browser[Dashboard] --> API[Go API server]
-    API --> Reader[API pool]
-    Writer -->|Select, insert, update| DB[(Private MySQL endpoint)]
-    Reader -->|Select only| DB
+    subgraph Apps["Our Go applications"]
+        Agent[DevOps agent]
+        Web[Report dashboard]
+    end
+    Agent -->|SELECT, INSERT, UPDATE| DB[(OCI MySQL HeatWave)]
+    Web -->|SELECT only| DB
+    Web -->|Embed metrics| Grafana[Grafana OSS]
+    Grafana -->|Query| Prom[Prometheus]
+    classDef ours fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:2px
+    classDef reuse fill:#dcfce7,stroke:#15803d,color:#14532d
+    classDef managed fill:#fef3c7,stroke:#b45309,color:#78350f
+    class Agent,Web ours
+    class Grafana,Prom reuse
+    class DB managed
 ```
 
-Use verified TLS inside the VCN. Limit each account to the three tables below.
-Run migrations with a separate account. Neither runtime account needs DDL or
-delete privileges. The API imports only the read operations. MySQL grants enforce
-the boundary even if a caller bypasses the Go interface.
+Use the private endpoint with verified TLS inside the VCN. Limit both runtime
+accounts to the three tables below. MySQL grants enforce read-only dashboard
+access. Run migrations separately. Neither application needs DDL or DELETE.
 
 ## Proposed schema
 
 Use InnoDB, auto-increment BIGINT primary keys and UTC DATETIME(6) timestamps.
-Expose IDs as decimal strings in JSON to preserve precision in the browser.
+Store IDs in JSON as decimal strings to preserve precision.
 Keep filter and sort keys in columns. Reserve JSON for variable payloads.
 
 ```mermaid
@@ -43,6 +54,7 @@ erDiagram
     }
     INCIDENTS {
         bigint id PK
+        string incident_type
         string fingerprint
         string open_fingerprint UK
         string status
@@ -78,9 +90,15 @@ as of generation even when linked incidents later resolve.
 
 ### Incidents
 
-Define the fingerprint from the resource UID, stable rule ID and optional
-container name using a canonical encoding. A replacement pod gets a new UID.
-Exclude changing values such as timestamps and restart counts.
+Map alert names and diagnostic reasons to a stable `incident_type`. For example,
+a Prometheus KubePodCrashLooping alert and a K8sGPT CrashLoopBackOff finding
+for the same container contribute evidence to one incident.
+
+Build a canonical fingerprint from type, kind, namespace, resource name and
+container when relevant. Use the same identity fields for both sources. Store
+UIDs as evidence since some alerts omit them. A confirmed replacement UID starts
+a separate episode. Without a UID, a rapid same-name replacement may be missed.
+Keep ambiguous matches separate. Exclude timestamps, severity and restart counts.
 
 - First detection opens a row. Repeat detections advance `last_seen` and update
   severity and sanitized evidence while preserving `first_seen`.
@@ -117,7 +135,9 @@ only recommends actions.
 
 Start with a scan for hourly overlap using `first_seen < end` and
 `(resolved_at IS NULL OR resolved_at > start)`. Measure before adding indexes.
-Prometheus retains raw time series. Informer observations remain in memory.
+Prometheus retains raw time series. Store only report summaries and sanitized evidence.
+Use observation times from the reporting window for historical alerts. Replaying
+a past alert must not reopen a resolved episode or advance last_seen to the scan time.
 
 ## Review decisions and follow-up
 
@@ -127,7 +147,8 @@ Prometheus retains raw time series. Informer observations remain in memory.
   Any future purge must preserve references from retained reports.
 - In the migration and repository PRs, test duplicate hourly writes, concurrent
   detections, recovery followed by recurrence, foreign key rejection, and denied
-  writes using the API account.
+  writes using the dashboard account. Test that matching sources produce one
+  incident and that replaying a completed hour preserves its incident IDs.
 
 MySQL references for the proposed deduplication constraint include
 [generated columns](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)
