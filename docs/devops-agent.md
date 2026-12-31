@@ -73,7 +73,7 @@ access to those records. Keep database credentials out of Git and the browser.
 | --- | --- | --- |
 | reports | Unique UTC hour, status | Markdown summary, JSON metrics and incident IDs |
 | incidents | ID, fingerprint, status, first and last seen | JSON resource details and evidence |
-| investigations | ID, incident ID, creation time | One plain-text Markdown report in `analysis` |
+| investigations | ID, incident ID, creation time | JSON findings and recommendations, explanation text |
 
 Prometheus owns time series. The Informer cache is volatile. A restart can lose
 short-lived transitions between metric samples. V1 accepts this gap and has no
