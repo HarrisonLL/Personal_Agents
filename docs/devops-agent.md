@@ -4,6 +4,8 @@ A single Go worker records incidents and publishes one report per UTC hour, even
 during healthy hours. A separate Go dashboard serves reports and investigations.
 The agent can recommend remediation. It has no permission to change workloads.
 
+[Compare the original Go design with the three tools that replace custom logic](third-party/README.md)
+
 ## What we build and what we reuse
 
 | Color | Ownership | Responsibility |
