@@ -1,0 +1,29 @@
+name: Build DevOps agent
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: Build and verify the merged revision
+        working-directory: agents/devops-agent
+        env:
+          REVISION: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          image="devops-agent:$REVISION"
+          docker build --build-arg REVISION="$REVISION" --tag "$image" .
+          docker run --rm "$image" --version | grep -Fx "devops-agent $REVISION"
