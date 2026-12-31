@@ -59,7 +59,6 @@ erDiagram
         datetime created_at
         string status
         string model
-        json findings
         text analysis
     }
 ```
@@ -97,8 +96,14 @@ Exclude changing values such as timestamps and restart counts.
 Store each attempt against an existing incident with a restrictive foreign key.
 Write a pending attempt before calling the model, then record success or failure.
 Keep model calls outside database transactions. A timeout leaves a factual report
-available and allows a later attempt. Keep sanitized evidence and hypotheses
-distinct in findings. Exclude credentials and raw logs.
+available and allows a later attempt. Leave `analysis` NULL until the attempt succeeds.
+
+Store the model's final report once in `analysis` as plain text with Markdown
+formatting. The prompt asks for a summary of what happened, possible causes,
+supporting evidence, recommended actions and steps to verify recovery. It asks
+the model to distinguish observations from hypotheses and exclude credentials
+and raw logs. These sections can change without a schema migration. The agent
+only recommends actions.
 
 ## Queries and indexes
 
