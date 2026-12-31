@@ -2,7 +2,9 @@
 
 [Prometheus upstream](https://prometheus.io/docs/prometheus/latest/storage/) · [Guide index](README.md)
 
-Scrapes samples, stores time series and evaluates the alert rules our agent consumes.
+**Original design.** Prometheus supplied metrics while our Go worker buffered changes and evaluated health rules.
+
+**Current design.** We reuse Prometheus rule evaluation and firing history. The worker can skip its own event queue for sampled conditions. It still decides when enough evidence exists to resolve an incident.
 
 ## From scrape to firing alert
 
@@ -17,11 +19,10 @@ flowchart TD
     Q --> R[Periodic rule evaluation]
     R --> A[ALERTS series]
     A --> W[Our Go worker]
-    R -.->|Optional notifications| M[Alertmanager]
     classDef ours fill:#dbeafe,stroke:#2563eb,color:#172554
     classDef reuse fill:#dcfce7,stroke:#15803d,color:#14532d
     class W ours
-    class T,H,B,Q,R,A,M reuse
+    class T,H,B,Q,R,A reuse
 ```
 
 ## Why look back an hour?

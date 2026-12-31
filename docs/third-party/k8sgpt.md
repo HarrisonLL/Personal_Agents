@@ -2,7 +2,9 @@
 
 [K8sGPT upstream](https://github.com/k8sgpt-ai/k8sgpt) · [Guide index](README.md)
 
-Runs Kubernetes diagnostics on demand and returns findings to our agent.
+**Original design.** We would write a Go analyzer for each resource type and failure condition.
+
+**Current design.** We invoke K8sGPT for a new incident and run a broader scan hourly. Our worker still decides whether two findings describe the same incident.
 
 ## What runs without an LLM?
 
@@ -25,6 +27,6 @@ flowchart TD
 k8sgpt analyze --filter=Pod --namespace=default --output=json
 ```
 
-This example narrows the scan to Pods in one namespace. Our worker omits `--explain` and controls any [AI request](groq.md) separately. A scan alone consumes no model requests in this design.
+This example narrows the scan to Pods in one namespace. Our worker omits `--explain` and controls any AI request separately. A scan alone consumes no model requests in this design.
 
 **Try it.** Compare the JSON with Pod status in the same namespace. If a container recovered before the scan, use historical Prometheus evidence. A permissions error, timeout or invalid result marks coverage incomplete. Avoid storing whole diagnostic payloads because error text can contain sensitive values.

@@ -2,7 +2,9 @@
 
 [kube-state-metrics upstream](https://github.com/kubernetes/kube-state-metrics) · [Guide index](README.md)
 
-Translates Kubernetes API objects into Prometheus metrics about resource state.
+**Original design.** Our worker would maintain Pod and Node Informers and read fields from its own object cache.
+
+**Current design.** We reuse the exporter’s view of these fields through [Prometheus](prometheus.md). The worker receives sampled values rather than every object update.
 
 ## How a restart becomes a number
 
@@ -18,4 +20,4 @@ sum by (namespace, pod, container) (
 
 Run this in Grafana Explore. Apply `increase` before aggregating so resets are handled per series. The result can be fractional because Prometheus extrapolates to window boundaries. A rise is evidence of a restart. Check termination reasons before attributing it to memory pressure.
 
-**Blind spot.** A waiting reason that clears between scrapes can disappear. The counter may still increase. For node CPU and memory, use [Node Exporter](node-exporter.md).
+**Blind spot.** A waiting reason that clears between scrapes can disappear. The counter may still increase.
