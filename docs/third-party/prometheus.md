@@ -25,14 +25,14 @@ flowchart TD
     class T,H,B,Q,R,A reuse
 ```
 
-## Why look back an hour?
+## Why look back 15 minutes every 10 minutes?
 
-A rule with a `for` duration stays pending until its condition persists long enough. Suppose it fires at 10:01 and clears at 10:04. The worker polls at 10:00 and 10:05. Both instant checks miss it.
+A rule with a `for` duration stays pending until its condition persists long enough. Suppose it fires at 10:01 and clears at 10:04. The worker polls at 10:00 and 10:10. Both instant checks miss it. At 10:10 the worker requests the firing samples from the preceding 15 minutes.
 
 ```promql
-max_over_time(ALERTS{alertstate="firing"}[1h])
+ALERTS{alertstate="firing"}[15m]
 ```
 
-Evaluate at the report boundary to find series with firing samples. Use the underlying sample timestamps for exact interval assignment. PromQL range selectors exclude the left edge and include the right edge, while our reports use the opposite convention. A maximum alone cannot tell us when the incident began or ended.
+The next poll at 10:20 overlaps the first by five minutes. Reuse the incident identity and sample times so a repeated sample cannot create a new episode. Historical samples establish that the alert fired. Check current state separately before declaring recovery.
 
 **Check coverage.** Compare current alerts, target health and expected sample availability. A missing target can also produce an empty result. See [alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/) and [query basics](https://prometheus.io/docs/prometheus/latest/querying/basics/).
