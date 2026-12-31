@@ -1,5 +1,13 @@
 # DevOps Agent architecture
 
+## Purpose
+
+- **Find incidents.** Detect failures, preserve evidence before it disappears,
+  and track each episode through confirmed recovery.
+- **Teach Kubernetes and distributed systems.** Use observed behavior to explain
+  a mechanism, show the evidence behind the explanation and suggest a read-only
+  check the reader can repeat.
+
 A single Go worker records incidents and publishes one report per UTC hour, even
 during healthy hours. A separate Go dashboard serves reports and investigations.
 The agent can recommend remediation. It has no permission to change workloads.
@@ -24,12 +32,13 @@ flowchart TB
         P --> G[Grafana OSS]
     end
     subgraph Agent["Our Go agent · one persistent replica"]
-        C[Scheduled collector] --> M[Incident manager]
+        C[Collector every 10 minutes] --> M[Incident manager]
         M -->|New or materially changed| I[Investigation and redaction]
-        M --> R[Hourly Markdown report]
+        M -->|Persist incidents first| R[Hourly Markdown report]
         I -->|If available| R
     end
-    P -->|Alerts and metrics| C
+    P -->|Current alerts and 15-minute history| C
+    P -->|Hourly aggregates| R
     D -->|Diagnostic JSON| C
     M <-->|Incident history| DB[(OCI Always Free MySQL)]
     R --> DB
@@ -49,34 +58,68 @@ Arrows show data flow. The agent invokes the CLI on demand. The dashboard
 embeds authenticated Grafana panels and reads reports directly from MySQL.
 Grafana needs no database credentials.
 
-## Collection and reporting
+## V1 schedule
+
+Use pull-based monitoring. The worker needs no Alertmanager webhook, custom
+Informer cache or event queue. These are proposed intervals for a personal cluster.
 
 | Cadence | Work |
 | --- | --- |
-| Every 30 seconds | Prometheus scrapes metrics and evaluates Kubernetes alert rules. |
-| Every 5 minutes | The agent checks firing alerts and reconciles open incidents. |
-| New incident | Run targeted K8sGPT diagnostics where supported. |
-| Hourly | Run a broader diagnostic scan, review the previous hour of alerts and metrics, then upsert the report. |
+| Every 30 seconds | Prometheus scrapes targets and evaluates alert rules. |
+| Every 10 minutes | Poll current and historical firing alerts. Capture evidence and reconcile incidents. |
+| On new incidents | Run targeted K8sGPT diagnostics where supported. |
+| Once per poll if needed | Batch new or materially changed incidents into at most one bounded AI request. |
+| Hourly | Run a broad K8sGPT scan and publish the previous UTC hour's report. |
 
-1. Install a K3s-tuned [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack).
-   Check scrape targets and exclude irrelevant control-plane rules. Prometheus
-   replaces the custom Informer cache and workqueue for V1.
-2. Run `k8sgpt analyze --output=json` without `--explain`. Merge matching
-   findings into the same incident. Hourly scans also surface configuration
-   issues that have no alert rule. Timestamp snapshot findings at observation.
-3. Query historical firing samples of `ALERTS{alertstate="firing"}` to include
-   alerts that cleared between polls. Compare with current state before opening
-   or resolving an incident. A transient failure that never fired a rule and
-   cleared between scans can be missed. Missing coverage makes a report incomplete
-   and cannot establish recovery.
-4. For new or materially changed incidents, optionally send one bounded request
-   with sanitized evidence and relevant history. Enforce token and request caps.
-   Keep credentials, raw logs and full objects out of prompts. Store the response
-   once in `investigations.analysis` as plain-text Markdown. A disabled provider,
-   timeout or exhausted quota must never block the factual report.
-5. Render the previous UTC hour with a Go template. Upsert by hour so retries
-   preserve the report ID. Healthy hours require no AI calls. A cluster outage
-   interrupts the worker, so flag missing intervals when it restarts.
+### Detect and investigate
+
+Query current firing alerts and `ALERTS{alertstate="firing"}[15m]`. The five-minute
+overlap helps catch brief alerts. Deduplicate by normalized identity and sample
+time. A historical sample alone cannot establish that an incident is still open.
+Missing coverage cannot establish recovery. Flag gaps after downtime.
+
+Run `k8sgpt analyze --output=json` without `--explain`. Store sanitized evidence
+before requesting AI analysis. A scan describes the current cluster. A failure
+that clears between scans without firing an alert may escape detection.
+
+When AI is enabled, send only approved fields and relevant history. Exclude raw
+logs, credentials and full objects. Enforce request and token budgets. Store each
+incident's Markdown analysis once in `investigations.analysis`. Unchanged incidents
+and healthy cycles need no new model calls.
+
+### Publish and teach
+
+At 01:00 UTC, finish collection and the broad scan first. Use observation times
+to assign incidents to the hour from 00:00 inclusive to 01:00 exclusive. A new
+finding first seen at 01:00 belongs to the next hour unless earlier evidence
+places it in the previous hour.
+
+| Report section | Source |
+| --- | --- |
+| Node and Pod readiness, restart counts, per-node CPU, memory and disk usage | Prometheus queries evaluated for the reporting hour |
+| Change from the previous hour | Aggregates in the previous MySQL report |
+| New, ongoing and recovered incidents, investigation links and status | MySQL incident and investigation records |
+| Coverage | Expected six polls, completed checks, scrape gaps and scan errors |
+
+Use a Go template and upsert by UTC hour. Keep healthy reports short. Mark missing
+coverage incomplete. Publish even when an investigation is pending or the AI
+provider is unavailable. The dashboard can show the eventual analysis separately.
+
+**Example lesson.** A container restart count rises from two to three while the
+Pod UID stays the same. Explain how the kubelet can restart a container within
+a Pod. Compare the UID and restart history in Grafana with the current output of
+`kubectl describe pod <pod> -n <namespace>`. The counter alone cannot establish
+why the container exited. Use the termination reason when available.
+
+Include this kind of explanation in the investigation prompt. Link to it from
+the report. No dedicated learning table or hourly teaching call is needed.
+
+## Capacity check
+
+Start with one replica and a K3s-tuned [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack).
+Verify targets, then observe per-node CPU, memory and Prometheus disk growth
+through a full week of scheduled jobs. Check the server's control-plane headroom
+and each small worker's allocatable memory before adding workloads or scaling.
 
 ## Dashboard and access
 
