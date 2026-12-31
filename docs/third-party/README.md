@@ -9,7 +9,7 @@ Two were already in the monitoring stack. We now use their output in the agent.
 | Original Go implementation | What covers it now | What our worker still does |
 | --- | --- | --- |
 | Pod and Node Informers, object cache and status extraction | [kube-state-metrics](kube-state-metrics.md) watches resources and exposes selected fields as metrics. | Query the metrics we need and check coverage. |
-| Event workqueue, recent-change buffer and time-based health checks | [Prometheus](prometheus.md) stores samples and evaluates alert rules over time. | Poll firing alerts every five minutes and review the past hour for short-lived alerts. |
+| Event workqueue, recent-change buffer and time-based health checks | [Prometheus](prometheus.md) stores samples and evaluates alert rules over time. | Poll every 10 minutes with a 15-minute lookback. Use the samples to explain why a short-lived alert could disappear between checks. |
 | Per-resource checks for Kubernetes failure reasons | [K8sGPT](k8sgpt.md) inspects current objects and returns diagnostic JSON. | Run targeted and hourly scans, then match findings to incidents. |
 
 ## Example — a container keeps restarting
