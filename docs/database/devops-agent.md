@@ -4,7 +4,7 @@
 
 ## Agreed access model
 
-The agent and the server-rendered Go dashboard share `src/shared/storage`.
+The agent and the server-rendered Go dashboard share `src/devops-agent/internal/storage`.
 Each process owns its connection pool and credentials. Monitoring continues
 when the dashboard is offline. Grafana reads metrics from Prometheus only.
 
@@ -16,22 +16,27 @@ flowchart TB
     subgraph Apps["Our Go applications"]
         Agent[DevOps agent]
         Web[Report dashboard]
+        R[Daily generator]
     end
     Agent -->|SELECT, INSERT, UPDATE| DB[(OCI MySQL HeatWave)]
     Web -->|SELECT only| DB
+    Web -->|On demand| R
+    R -->|SELECT and report INSERT| DB
+    R -->|Daily metrics| Prom
     Web -->|Embed metrics| Grafana[Grafana OSS]
     Grafana -->|Query| Prom[Prometheus]
     classDef ours fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:2px
     classDef reuse fill:#dcfce7,stroke:#15803d,color:#14532d
     classDef managed fill:#fef3c7,stroke:#b45309,color:#78350f
-    class Agent,Web ours
+    class Agent,Web,R ours
     class Grafana,Prom reuse
     class DB managed
 ```
 
-Use the private endpoint with verified TLS inside the VCN. Limit both runtime
-accounts to the three tables below. MySQL grants enforce read-only dashboard
-access. Run migrations separately. Neither application needs DDL or DELETE.
+Use the private endpoint with verified TLS inside the VCN. Use separate credentials.
+The worker reads and writes incidents and investigations. Dashboard browsing
+has SELECT only. The generator reads all three tables and can INSERT only into
+reports. Run migrations separately. No runtime account needs DDL or DELETE.
 
 ## Proposed schema
 
@@ -45,7 +50,7 @@ erDiagram
     INCIDENTS ||--o{ INVESTIGATIONS : has
     REPORTS {
         bigint id PK
-        datetime hour_start UK
+        date report_date UK
         datetime generated_at
         string status
         json metrics
@@ -77,10 +82,10 @@ erDiagram
 
 ### Reports
 
-One row covers the half-open interval from `hour_start` through just before the
-next UTC hour. For example, the 17:00 run reports on 16:00–17:00 UTC. Upsert on
-`hour_start` so retries preserve the report ID. Record missing coverage in metrics
-and mark the report incomplete. A healthy report has an empty incident list.
+One requested UTC day maps to one unique DATE key, `report_date`. Include
+midnight at the start and exclude midnight of the next day. Return a saved
+snapshot before requesting metrics or AI. If concurrent inserts conflict,
+read the existing row. Record gaps in metrics and mark coverage incomplete.
 
 Include every incident observed or active during that interval, even if it
 recovered before the run. Store distinct incident IDs as a JSON array. This
@@ -90,12 +95,12 @@ as of generation even when linked incidents later resolve.
 
 ### Incidents
 
-Map alert names and diagnostic reasons to a stable `incident_type`. For example,
+Map Prometheus alert names to a stable `incident_type`. For example,
 a Prometheus KubePodCrashLooping alert and a K8sGPT CrashLoopBackOff finding
 for the same container contribute evidence to one incident.
 
 Build a canonical fingerprint from type, kind, namespace, resource name and
-container when relevant. Use the same identity fields for both sources. Store
+container when relevant. Attach matching diagnostics as evidence only. Store
 UIDs as evidence since some alerts omit them. A confirmed replacement UID starts
 a separate episode. Without a UID, a rapid same-name replacement may be missed.
 Keep ambiguous matches separate. Exclude timestamps, severity and restart counts.
@@ -127,13 +132,13 @@ only recommends actions.
 
 | Operation | Index or lookup |
 | --- | --- |
-| Latest report, date range or retry | Unique reports(hour_start) |
+| Latest report, date range or retry | Unique reports(report_date) |
 | Match an active incident | Unique incidents(open_fingerprint) |
 | List incidents by status, newest first | incidents(status, last_seen, id) |
 | Load a report's incidents | One batch lookup by incident primary key |
 | Show attempts for an incident | investigations(incident_id, created_at, id) |
 
-Start with a scan for hourly overlap using `first_seen < end` and
+Start with a scan for daily overlap using `first_seen < end` and
 `(resolved_at IS NULL OR resolved_at > start)`. Measure before adding indexes.
 Prometheus retains raw time series. Store only report summaries and sanitized evidence.
 Use observation times from the reporting window for historical alerts. Replaying
@@ -145,10 +150,10 @@ a past alert must not reopen a resolved episode or advance last_seen to the scan
   versioned separately from the application.
 - Retain all three tables initially. Review storage growth after 30 days.
   Any future purge must preserve references from retained reports.
-- In the migration and repository PRs, test duplicate hourly writes, concurrent
+- In the migration and repository PRs, test duplicate daily inserts, concurrent
   detections, recovery followed by recurrence, foreign key rejection, and denied
   writes using the dashboard account. Test that matching sources produce one
-  incident and that replaying a completed hour preserves its incident IDs.
+  incident and that replaying a completed day preserves its incident IDs.
 
 MySQL references for the proposed deduplication constraint include
 [generated columns](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)
