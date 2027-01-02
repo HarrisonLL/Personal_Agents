@@ -16,7 +16,7 @@ flowchart TB
     subgraph Apps["Our Go applications"]
         Agent[DevOps agent]
         Web[Report dashboard]
-        R[Daily generator]
+        R[Daily report service]
     end
     Agent -->|SELECT, INSERT, UPDATE| DB[(OCI MySQL HeatWave)]
     Web -->|SELECT only| DB
@@ -35,7 +35,7 @@ flowchart TB
 
 Use the private endpoint with verified TLS inside the VCN. Use separate credentials.
 The worker reads and writes incidents and investigations. Dashboard browsing
-has SELECT only. The generator reads all three tables and can INSERT only into
+has SELECT only. The report service reads all three tables and can INSERT only into
 reports. Run migrations separately. No runtime account needs DDL or DELETE.
 
 ## Proposed schema
@@ -84,7 +84,7 @@ erDiagram
 
 One requested UTC day maps to one unique DATE key, `report_date`. Include
 midnight at the start and exclude midnight of the next day. Return a saved
-snapshot before requesting metrics or AI. If concurrent inserts conflict,
+snapshot before querying Prometheus. Reports never call AI. If concurrent inserts conflict,
 read the existing row. Record gaps in metrics and mark coverage incomplete.
 
 Include every incident observed or active during that interval, even if it
@@ -118,10 +118,10 @@ Keep ambiguous matches separate. Exclude timestamps, severity and restart counts
 
 Store each attempt against an existing incident with a restrictive foreign key.
 Write a pending attempt before calling the model, then record success or failure.
-Keep model calls outside database transactions. A timeout leaves a factual report
-available and allows a later attempt. Leave `analysis` NULL until the attempt succeeds.
+Keep model calls outside database transactions. An investigation timeout allows a later attempt
+and does not block report retrieval. Leave `analysis` NULL until the attempt succeeds.
 
-Store the model's final report once in `analysis` as plain text with Markdown
+Store the model's investigation analysis once in `analysis` as plain text with Markdown
 formatting. The prompt asks for a summary of what happened, possible causes,
 supporting evidence, recommended actions and steps to verify recovery. It asks
 the model to distinguish observations from hypotheses and exclude credentials

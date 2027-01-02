@@ -1,7 +1,7 @@
-// Package ai supplies text generation for investigations and reports.
+// Package ai supplies text generation only for incident investigations.
 package ai
 
-// Client shares provider configuration across both workflows.
+// Client sends incident evidence to the configured provider.
 //
 // TODO:
 //   - Send a sanitized prompt to the configured provider.

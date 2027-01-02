@@ -9,7 +9,7 @@
   check the reader can repeat.
 
 A Kubernetes CronJob runs one incident check every ten minutes and exits.
-The Go dashboard generates a daily report only when requested. No reports
+The Go dashboard retrieves a daily report only when requested. No reports
 are scheduled or backfilled automatically.
 The agent can recommend remediation. It has no permission to change workloads.
 
@@ -41,11 +41,10 @@ flowchart TB
     I <-->|History and analysis| DB
     I <-->|Optional investigation| LLM[Configured AI provider]
     subgraph Web["Go dashboard Deployment"]
-        UI[Dashboard] -->|Generate daily report| R[Daily report generator]
+        UI[Dashboard] -->|View daily report| R[GetReport]
     end
     P -->|Daily aggregates| R
     R <-->|Read evidence and save report| DB
-    R <-->|Optional summary| LLM
     DB -->|Saved reports and incidents| UI
     G -->|Embedded metrics| UI
     classDef ours fill:#dbeafe,stroke:#2563eb,color:#172554,stroke-width:2px
@@ -71,7 +70,7 @@ so retries can replay observations safely. No timer or reporting step is needed.
 | Every 30 seconds | Prometheus scrapes targets and evaluates rules. |
 | Every 10 minutes | Pull firing alerts, check coverage and reconcile incidents. |
 | New actionable episode | Collect targeted evidence and optionally investigate. |
-| Dashboard request | Generate or retrieve a report for one completed UTC day. |
+| Dashboard request | Retrieve a report for one completed UTC day. |
 
 ### Detect and investigate
 
@@ -91,20 +90,22 @@ incident's Markdown analysis once in `investigations.analysis`. Batch eligible e
 Severity changes alone do not trigger another investigation. A recurrence
 after confirmed recovery starts a new episode.
 
-### Generate a daily report on demand
+### View a daily report on demand
 
-1. Select a completed UTC date (default yesterday) and click **Generate daily report**.
+1. Select a completed UTC date (default yesterday) and click **View daily report**.
    The dashboard sends an authenticated, CSRF-protected `POST /reports/daily`.
    Opening a page or viewing history only reads saved data.
 2. Validate the date and return any existing report. For a new date, run
-   `internal/web/report` in the dashboard process with a request deadline.
+   `report.Service.GetReport` in `internal/web/report/get_report.go` in the dashboard process with a request deadline.
    Read the UTC interval from midnight inclusive to the next midnight exclusive.
 3. Query Prometheus for readiness, restarts, CPU, memory, disk and scrape gaps.
    Include MySQL incidents overlapping the day, even if already resolved, and
    link existing investigations. Never rescan Kubernetes or rerun investigations.
-4. Render verified metrics and an optional educational AI summary. Use factual
-   Markdown if AI fails. Mark missing or expired monitoring data incomplete.
-   A day with no incidents and missing coverage cannot be declared healthy.
+4. Render a fixed Go template with Pod readiness and restart counts, average
+   and peak CPU and memory usage, disk usage, and incident status at day end.
+   Label gaps and expired metrics as incomplete. Missing samples are unknown,
+   never zero. Show links to existing investigations even if analysis is pending.
+   Reporting requires no AI credentials or model calls.
 5. Save one snapshot per date. Coalesce concurrent requests for the same date
    within the process and return the stored winner on a duplicate insert.
 
@@ -114,7 +115,7 @@ a Pod. Compare the UID and restart history in Grafana with the current output of
 `kubectl describe pod <pod> -n <namespace>`. The counter alone cannot establish
 why the container exited. Use the termination reason when available.
 
-Use the example when relevant to the requested day.
+This explanation belongs in a linked investigation. The report shows observed values.
 
 ## Capacity check
 
@@ -133,7 +134,7 @@ until embedding and session access have been tested. Email is deferred.
 The agent and dashboard share Go storage code and separate database accounts.
 Use verified TLS to the private MySQL endpoint outside K3s in the same VCN.
 The worker writes incidents and investigations. Dashboard browsing stays
-read-only. The report generator uses a separate account with limited report
+read-only. The report service uses a separate account with limited report
 insert privileges as described in the [storage design](database/devops-agent.md).
 Only the worker needs read-only Kubernetes diagnostic permissions. Keep credentials outside source control.
 
