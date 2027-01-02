@@ -2,6 +2,9 @@
 package ai
 
 // Client shares provider configuration across both workflows.
-// TODO: Accept sanitized prompts, enforce timeouts and request limits,
-// and return provider failures without logging credentials or prompts.
+//
+// TODO:
+//   - Send a sanitized prompt to the configured provider.
+//   - Enforce request limits and honor cancellation and deadlines.
+//   - Return generated text or a provider error without logging prompts or credentials.
 type Client struct{}

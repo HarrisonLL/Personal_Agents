@@ -1,6 +1,9 @@
 package incident
 
 // Evidence groups the inputs for one investigation.
-// TODO: Correlate metrics around the alert time, matching K8sGPT findings
-// and similar past incidents. Distinguish missing sources from empty results.
+//
+// TODO:
+//   - Fetch metrics around the alert timestamp, including resource usage and restarts.
+//   - Collect matching K8sGPT findings and similar incidents from MySQL in parallel with metrics.
+//   - Combine results by resource and time, marking unavailable sources explicitly.
 type Evidence struct{}

@@ -2,6 +2,10 @@
 package storage
 
 // Store uses the database permissions of the calling service.
-// TODO: Load the latest episode per key, including resolved episodes,
-// and persist transitions atomically so overlapping polls are safe to replay.
+//
+// TODO:
+//   - Connect to MySQL with verified TLS and service-specific credentials.
+//   - Load the latest episode for each key, including resolved episodes.
+//   - Persist transitions atomically so replaying observations is safe.
+//   - Store investigation results and hourly reports with duplicate protection.
 type Store struct{}
