@@ -4,7 +4,7 @@
 
 **Original design.** We would write a Go analyzer for each resource type and failure condition.
 
-**Current design.** We invoke K8sGPT for a new incident and run a broader scan hourly. Our worker still decides whether two findings describe the same incident.
+**Current design.** We invoke K8sGPT for a newly opened incident only. Our worker still decides whether two findings describe the same incident.
 
 ## What runs without an LLM?
 
